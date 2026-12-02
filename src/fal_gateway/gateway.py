@@ -266,9 +266,9 @@ class Gateway:
         p = await self._price(adapter.endpoint_id)
         if not p:
             return None, "unknown: no price from platform API or config"
-        if p.get("unit") and p["unit"] != adapter.billing_unit:
-            return None, f"unknown: price unit {p['unit']!r} != adapter unit {adapter.billing_unit!r}"
-        units = adapter.billable_units(req, result)
+        units = adapter.billable_units(p.get("unit") or "", req, result)
+        if units is None:
+            return None, f"unknown: adapter cannot count price unit {p.get('unit')!r}"
         return p["unit_price"] * units, f"{units:g} {p.get('unit')} x ${p['unit_price']} ({p.get('source')})"
 
     # ------------------------------------------------------------------ failure paths

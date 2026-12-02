@@ -7,6 +7,7 @@ are dropped and listed in ``dropped`` so callers can see what was ignored.
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+import math
 from typing import Any
 
 ASPECTS = {  # (width, height) for the normalized "size" values
@@ -56,10 +57,20 @@ class AdapterError(ValueError):
     """The model returned something the adapter cannot interpret."""
 
 
+MP_ROUNDING = "ceil"  # fal bills images per megapixel "rounding up" (TODO: confirm granularity on a real invoice)
+
+
+def megapixels(width: int | None, height: int | None) -> float | None:
+    if not width or not height:
+        return None
+    mp = width * height / 1_000_000
+    return float(math.ceil(mp)) if MP_ROUNDING == "ceil" else mp
+
+
 class Adapter:
     endpoint_id: str = ""
     kind: str = "image"
-    billing_unit: str = "image"   # what fal's pricing API is expected to report; checked at run time
+    billing_units: tuple[str, ...] = ("image", "images", "megapixel", "megapixels")
 
     def to_input(self, req: NormalizedRequest) -> tuple[dict[str, Any], list[str]]:
         raise NotImplementedError
@@ -67,6 +78,13 @@ class Adapter:
     def from_output(self, output: dict[str, Any]) -> NormalizedResult:
         raise NotImplementedError
 
-    def billable_units(self, req: NormalizedRequest, result: NormalizedResult) -> float:
-        """Units to multiply by fal's unit price. Images: one per file."""
-        return float(len(result.files))
+    def billable_units(self, unit: str, req: NormalizedRequest, result: NormalizedResult) -> float | None:
+        """Units to multiply by fal's unit price, for the unit fal reports.
+        Returns None when the unit is not one this adapter can count."""
+        unit = unit.lower()
+        if unit in ("image", "images"):
+            return float(len(result.files))
+        if unit in ("megapixel", "megapixels"):
+            mps = [megapixels(f.width, f.height) for f in result.files]
+            return None if any(m is None for m in mps) else float(sum(mps))  # type: ignore[arg-type]
+        return None

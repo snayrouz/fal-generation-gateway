@@ -39,6 +39,11 @@ Sources: [queue API](https://fal.ai/docs/model-endpoints/queue),
 - **Request listing has no cost per request.** Cost comes from unit price ×
   units counted by the adapter. **TODO** confirm whether failed or cancelled
   runs are billed; the ledger records them with no cost and says so.
+- **Billing unit.** FLUX schnell and dev are listed per megapixel, rounded
+  up (third-party price trackers and fal model pages, checked 2026-12-02),
+  while the pricing API example shows `image`. Adapters count either unit.
+  **TODO** confirm the rounding granularity against a real invoice; a
+  1024x1024 image is 1.05 MP and may bill as 2.
 - The pricing API's `unit` can be a compute unit for some models; the
   gateway records "unknown" rather than guess if the unit does not match.
 

@@ -46,9 +46,10 @@ async def _estimate(chain: list[str], n: int) -> tuple[float, list[dict]]:
     rows, worst = [], 0.0
     for e in chain:
         p = prices.get(e) or {}
+        per_job = (p.get("unit_price") or 0) * (2 if "megapixel" in (p.get("unit") or "") else 1)
         rows.append({"endpoint": e, "unit_price": p.get("unit_price"), "unit": p.get("unit"),
-                     "adapter_unit": adapters.get(e).billing_unit})
-        worst += (p.get("unit_price") or 0) * n   # worst case: every job tries every model
+                     "worst_per_job": per_job})
+        worst += per_job * n   # worst case: every job tries every model; 1024px rounds up to 2 MP
     return worst, rows
 
 

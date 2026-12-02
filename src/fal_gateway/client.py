@@ -100,12 +100,18 @@ class FalClient:
     async def download(self, url: str) -> tuple[bytes, str | None]:
         """Fetch a generated file. No auth header: output URLs are public, and
         a key must never be sent to a third-party host."""
+        from urllib.parse import urljoin
         try:
-            async with request("GET", url, read_timeout=self.timeout_s) as r:
-                data = await r.read()
-                if r.status != 200:
-                    raise FalHTTPError(r.status, data[:200].decode("utf-8", "replace"), url)
-                return data, r.headers.get("content-type")
+            for _ in range(4):  # follow up to 3 redirects
+                async with request("GET", url, read_timeout=self.timeout_s) as r:
+                    data = await r.read()
+                    if r.status in (301, 302, 303, 307, 308) and r.headers.get("location"):
+                        url = urljoin(url, r.headers["location"])
+                        continue
+                    if r.status != 200:
+                        raise FalHTTPError(r.status, data[:200].decode("utf-8", "replace"), url)
+                    return data, r.headers.get("content-type")
+            raise FalHTTPError(None, "too many redirects", url)
         except FalHTTPError:
             raise
         except Exception as exc:

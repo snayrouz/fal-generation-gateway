@@ -18,7 +18,6 @@ _ENUM = {"square": "square_hd", "landscape": "landscape_16_9", "portrait": "port
 
 class _Flux(Adapter):
     kind = "image"
-    billing_unit = "image"
     steps: int | None = None
 
     def to_input(self, req: NormalizedRequest) -> tuple[dict[str, Any], list[str]]:

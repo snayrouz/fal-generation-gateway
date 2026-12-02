@@ -94,6 +94,10 @@ class FakeFal(BaseServer):
         parts = urlsplit(req.path)
         path = [p for p in parts.path.split("/") if p]
         q = parse_qs(parts.query)
+        if path[:1] == ["redirect"] and req.method == "GET":  # CDN-style redirect to the real file
+            writer.write(head(302, "text/plain", 0, {"Location": "/files/" + "/".join(path[1:])}))
+            await writer.drain()
+            return
         if path[:1] == ["files"] and req.method == "GET":
             writer.write(head(200, "image/png", len(PNG_1x1)) + PNG_1x1)
             await writer.drain()

@@ -20,7 +20,9 @@ def test_every_adapter_maps_request_and_output(endpoint):
     out = json.loads((FIX / "flux_schnell_output.json").read_text())
     res = a.from_output(out)
     assert res.files[0].url.endswith("out-0.png") and res.files[0].width == 1024 and res.seed == 1234
-    assert a.billable_units(NormalizedRequest("p"), res) == 1
+    assert a.billable_units("image", NormalizedRequest("p"), res) == 1
+    assert a.billable_units("megapixels", NormalizedRequest("p"), res) == 2  # 1024x1024 = 1.05 MP, rounded up
+    assert a.billable_units("gpu_second", NormalizedRequest("p"), res) is None
 
 
 def test_adapter_rejects_bad_output_and_video_requests():

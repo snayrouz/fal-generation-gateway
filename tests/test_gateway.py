@@ -102,13 +102,22 @@ def test_rejected_submit_is_not_retried_and_never_billed(fake_fal, tmp_path):
     assert fake.server.submissions == {}
 
 
-def test_unknown_price_is_recorded_not_guessed(fake_fal, tmp_path, B):
-    fake = fake_fal({S: B(unit="megapixel")})
+def test_megapixel_pricing_counts_rounded_megapixels(fake_fal, tmp_path, B):
+    fake = fake_fal({S: B(unit="megapixels", unit_price=0.003)})
     gw = make(fake, tmp_path)
     gw.submit("k", NormalizedRequest("x"), [S])
     run(gw.run("k"))
     att = gw.store.attempts("k")[0]
-    assert att["cost_usd"] is None and "megapixel" in att["cost_basis"]
+    assert att["cost_usd"] == pytest.approx(0.006) and "2 megapixels" in att["cost_basis"]
+
+
+def test_unknown_price_is_recorded_not_guessed(fake_fal, tmp_path, B):
+    fake = fake_fal({S: B(unit="gpu_second")})
+    gw = make(fake, tmp_path)
+    gw.submit("k", NormalizedRequest("x"), [S])
+    run(gw.run("k"))
+    att = gw.store.attempts("k")[0]
+    assert att["cost_usd"] is None and "gpu_second" in att["cost_basis"]
 
 
 def test_webhook_path_completes_without_polling_result(fake_fal, tmp_path, B):
@@ -143,3 +152,10 @@ def test_concurrent_jobs_each_submit_once(fake_fal, tmp_path, B):
         assert sum(a["state"] == "succeeded" for a in per) == 1
         assert len({a["endpoint_id"] for a in per}) == len(per)  # never the same model twice
     assert sum(fake.server.submissions.values()) == len(atts)
+
+
+def test_download_follows_cdn_redirects(fake_fal, tmp_path):
+    fake = fake_fal()
+    client = FalClient(key="k", queue_base=fake.url, api_base=fake.url)
+    data, ctype = run(client.download(f"{fake.url}/redirect/x.png"))
+    assert data[:4] == b"\x89PNG" and ctype == "image/png"
