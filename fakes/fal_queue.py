@@ -154,7 +154,7 @@ class FakeFal(BaseServer):
                     body.update(error="Request was cancelled", error_type="request_cancelled")
                 elif r.will_fail:
                     body.update(error="injected failure", error_type=self.behavior(r.endpoint_id).error_type)
-            await send_json(writer, 200, body)
+            await send_json(writer, 200 if body["status"] == "COMPLETED" else 202, body)  # as fal does
         elif req.method == "GET" and action == "":
             self.result_fetches[rid] = self.result_fetches.get(rid, 0) + 1
             if st != "COMPLETED":
@@ -192,12 +192,14 @@ class FakeFal(BaseServer):
                                           "next_cursor": None, "has_more": False})
         elif path == ["requests", "by-endpoint"]:
             start = q.get("start", [None])[0]
-            t0 = _parse_ts(start) if start else time.time() - 86400
+            rid = q.get("request_id", [None])[0]
+            t0 = _parse_ts(start) if start else time.time() - (90 * 86400 if rid else 86400)
             items = [{"request_id": r.id, "endpoint_id": r.endpoint_id,
                       "sent_at": _iso(r.submitted), "started_at": _iso(r.submitted + r.queue_s),
                       "ended_at": _iso(r.submitted + r.queue_s + r.run_s), "status_code": 200,
                       "duration": r.run_s, "json_input": r.input}
-                     for r in self.requests.values() if r.endpoint_id in ids and r.submitted >= t0]
+                     for r in self.requests.values()
+                     if r.endpoint_id in ids and r.submitted >= t0 and (rid is None or r.id == rid)]
             await send_json(writer, 200, {"items": items, "next_cursor": None, "has_more": False})
         else:
             await send_json(writer, 404, {"error": {"type": "not_found", "message": "unknown"}})

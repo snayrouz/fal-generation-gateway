@@ -58,6 +58,25 @@ proxy allowed `queue.fal.run` but not `api.fal.ai` or `*.fal.media`.
 `fakes/fal_queue.py` implements the documented queue, cancel, pricing and
 request-listing shapes with per-endpoint queue time, run time, failure and
 slow rates, and counts accepted submissions (what a provider would bill).
-`tests/fixtures/flux_schnell_output.json` is synthetic, built from the
-documented schema; it is replaced by a recorded, sanitized response after
-the first real run.
+`tests/fixtures/flux_*_recorded.json` are real responses recorded on
+2026-12-02 from test prompts, with URLs replaced; they hold no account or
+request identifiers.
+
+## M2 results (2026-12-02)
+
+- **Status endpoint returns 202** while a request is queued or running and
+  200 once completed. The first real run treated 202 as an error and the
+  process crashed with one job in `submitting`. On resume, reconciliation
+  found no matching request and resubmitted it; fal's request history
+  confirmed exactly 3 schnell requests, all owned by attempts. Fixed: 202 is
+  accepted, and persistent HTTP errors while following a job become a
+  labelled failure instead of a crash.
+- **Pricing API**: `fal-ai/flux/schnell` $0.003 and `fal-ai/flux/dev` $0.025
+  per `megapixels`. 1024x1024 (1.05 MP) is counted as 2 MP under the
+  round-up rule, so the ledger shows $0.006 and $0.05 per image. **TODO**
+  confirm against billed usage: `GET /v1/models/usage` needs a key with the
+  BILLING preset (this key returned 403).
+- **fal-side timing** from request history: schnell queue 0.03–0.04 s, run
+  0.81–1.17 s; dev queue about 0.04 s, run 3.7–3.8 s. History lags completion
+  by a few seconds, so timing is backfilled after each batch.
+- Spend: $0.168 by the ledger (6 images).

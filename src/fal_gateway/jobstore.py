@@ -73,6 +73,8 @@ CREATE TABLE IF NOT EXISTS attempts (
     cost_usd          REAL,
     cost_basis        TEXT,
     outcome_reason    TEXT,            -- why it ended / why we moved on
+    fal_queue_s       REAL,            -- started_at - sent_at from fal's request history
+    fal_run_s         REAL,            -- ended_at - started_at from fal's request history
     UNIQUE (client_request_id, endpoint_id, id)
 );
 CREATE INDEX IF NOT EXISTS attempts_job ON attempts(client_request_id);
@@ -128,6 +130,10 @@ class JobStore:
         self._db.execute("PRAGMA journal_mode=WAL")
         self._db.execute("PRAGMA synchronous=FULL")  # a committed transition survives a crash
         self._db.executescript(SCHEMA)
+        cols = {r["name"] for r in self._db.execute("PRAGMA table_info(attempts)")}
+        for col in ("fal_queue_s", "fal_run_s"):  # migrate stores created before these columns
+            if col not in cols:
+                self._db.execute(f"ALTER TABLE attempts ADD COLUMN {col} REAL")
         self._lock = threading.Lock()
 
     def close(self) -> None:

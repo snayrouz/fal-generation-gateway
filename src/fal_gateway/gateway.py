@@ -101,6 +101,15 @@ class Gateway:
                     await self._reconcile(job)
                 elif job.state in ("submitted", "running"):
                     await self._follow(job, deadline)
+            except FalHTTPError as exc:  # persistent HTTP failure while following: a labelled failure, not a crash
+                job = self.store.get(client_request_id)  # type: ignore[assignment]
+                kind = "network" if exc.status is None else f"http_{exc.status}"
+                att = self.store.current_attempt(client_request_id)
+                if att and att["state"] in ("submitted", "running"):
+                    outcome = await self._cancel(att)
+                    self.store.update_attempt(att["id"], state="failed", completed_at=time.time(),
+                                              outcome_reason=f"{kind}; cancel={outcome}")
+                await self._fallback_or_fail(job, JobFailed(kind, str(exc)))
             except JobFailed as exc:
                 job = self.store.get(client_request_id)  # type: ignore[assignment]
                 await self._fallback_or_fail(job, exc)
@@ -230,6 +239,7 @@ class Gateway:
         cost, basis = await self._cost(adapter, NormalizedRequest.from_dict(job.request), result)
         self.store.update_attempt(att["id"], state="succeeded", cost_usd=cost, cost_basis=basis,
                                   outcome_reason="ok", **timing)
+        await self._fal_timing(att)
         _crash_point("before_success_commit")
         self.store.transition(job.client_request_id, job.state, "succeeded", result=result.to_dict())
         self.log(f"{job.client_request_id}: succeeded on {att['endpoint_id']}")
@@ -249,6 +259,39 @@ class Gateway:
             tmp.write_bytes(data)
             os.replace(tmp, path)  # atomic: a crash never leaves a half file under the final name
             self.store.record_file(crid, f.url, str(path), hashlib.sha256(data).hexdigest(), len(data), ctype)
+
+    async def _fal_timing(self, att: dict) -> None:
+        """Queue and run time from fal's request history: correct even when this
+        process was restarted mid-job. Best effort; client-side times remain."""
+        try:
+            items = await self.client.requests_by_endpoint(att["endpoint_id"], request_id=att["fal_request_id"],
+                                                           payloads=False, limit=1)
+        except FalHTTPError:
+            return
+        if not items:
+            return
+        it = items[0]
+        ts = {k: dt.datetime.fromisoformat(it[k].replace("Z", "+00:00")).timestamp()
+              for k in ("sent_at", "started_at", "ended_at") if it.get(k)}
+        fields = {}
+        if "sent_at" in ts and "started_at" in ts:
+            fields["fal_queue_s"] = max(0.0, ts["started_at"] - ts["sent_at"])
+        if "started_at" in ts and "ended_at" in ts:
+            fields["fal_run_s"] = max(0.0, ts["ended_at"] - ts["started_at"])
+        self.store.update_attempt(att["id"], **fields)
+
+    async def backfill_timing(self, wait_s: float = 3.0, tries: int = 3) -> int:
+        """fal's request history lags completion by a few seconds; fill in any
+        succeeded attempt still missing fal-side timing. Returns how many remain."""
+        for i in range(tries):
+            missing = [a for a in self.store.attempts() if a["state"] == "succeeded" and a["fal_run_s"] is None]
+            if not missing:
+                return 0
+            if i:
+                await asyncio.sleep(wait_s)
+            for a in missing:
+                await self._fal_timing(a)
+        return sum(1 for a in self.store.attempts() if a["state"] == "succeeded" and a["fal_run_s"] is None)
 
     # ------------------------------------------------------------------ cost
     async def _price(self, endpoint_id: str) -> dict:

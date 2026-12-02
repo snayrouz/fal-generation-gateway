@@ -1,0 +1,19 @@
+{
+  "_note": "Recorded from fal-ai/flux/dev on 2026-12-02 with a test prompt; URLs and IDs replaced.",
+  "images": [
+    {
+      "url": "https://example.invalid/files/AWkzHBYQ.png",
+      "width": 1024,
+      "height": 1024,
+      "content_type": "image/png"
+    }
+  ],
+  "timings": {
+    "inference": 3.2660896610000236
+  },
+  "seed": 7,
+  "has_nsfw_concepts": [
+    false
+  ],
+  "prompt": "a lighthouse on a rocky coast at dawn, watercolor"
+}

@@ -82,6 +82,7 @@ async def _run_jobs(a, reqs: list[tuple[str, NormalizedRequest]]) -> int:
         jobs = await asyncio.gather(*(one(c) for c, _ in reqs))
         ids = {c for c, _ in reqs}
         ctx["actual_usd"] = sum(x["cost_usd"] or 0 for x in gw.store.attempts() if x["client_request_id"] in ids)
+    await gw.backfill_timing()
     for j in jobs:
         files = gw.store.files(j.client_request_id)
         print(f"{j.client_request_id}: {j.state}" + (f" ({j.error_kind})" if j.error_kind else "")
@@ -119,7 +120,7 @@ def cmd_status(a) -> int:
 
 
 def cmd_ledger(a) -> int:
-    rows = [{k: r[k] for k in ("client_request_id", "endpoint_id", "state", "queue_s", "run_s",
+    rows = [{k: r[k] for k in ("client_request_id", "endpoint_id", "state", "fal_queue_s", "fal_run_s",
                                "inference_s", "cost_usd", "outcome_reason")} for r in JobStore(a.db).attempts()]
     print(markdown_table(rows))
     print(f"total ${sum(r['cost_usd'] or 0 for r in rows):.4f} over {len(rows)} attempts")

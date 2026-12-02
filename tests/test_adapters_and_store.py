@@ -17,9 +17,10 @@ def test_every_adapter_maps_request_and_output(endpoint):
     body, dropped = a.to_input(NormalizedRequest("p", size="landscape", seed=7, duration_s=3))
     assert body["prompt"] == "p" and body["seed"] == 7 and body["image_size"] == "landscape_16_9"
     assert dropped == ["duration_s"]
-    out = json.loads((FIX / "flux_schnell_output.json").read_text())
+    fixture = {"fal-ai/flux/schnell": "flux_schnell_recorded.json", "fal-ai/flux/dev": "flux_dev_recorded.json"}[endpoint]
+    out = json.loads((FIX / fixture).read_text())  # recorded from a real run, sanitized
     res = a.from_output(out)
-    assert res.files[0].url.endswith("out-0.png") and res.files[0].width == 1024 and res.seed == 1234
+    assert res.files[0].url.startswith("https://example.invalid/") and res.files[0].width == 1024 and res.seed == 7
     assert a.billable_units("image", NormalizedRequest("p"), res) == 1
     assert a.billable_units("megapixels", NormalizedRequest("p"), res) == 2  # 1024x1024 = 1.05 MP, rounded up
     assert a.billable_units("gpu_second", NormalizedRequest("p"), res) is None

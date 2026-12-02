@@ -86,7 +86,7 @@ def test_crash_at_each_point_then_resume(fake_fal, tmp_path, B, crash_at):
 @pytest.mark.parametrize("seed", [1, 2, 3])
 def test_sigkill_at_a_random_moment_then_resume(fake_fal, tmp_path, B, seed):
     rng = random.Random(seed)
-    fake = fake_fal({S: B(queue_s=0.1, run_s=0.3, fail_rate=0.2), D: B(queue_s=0.05, run_s=0.2)})
+    fake = fake_fal({S: B(queue_s=0.1, run_s=1.0, fail_rate=0.2), D: B(queue_s=0.05, run_s=0.6)})
     prompts = write_prompts(tmp_path)
     p = gw_cmd(tmp_path, fake, "batch", "--prompts", str(prompts), "--concurrency", "6", wait=False)
     time.sleep(rng.uniform(0.4, 1.5))

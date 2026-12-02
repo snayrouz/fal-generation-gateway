@@ -77,7 +77,8 @@ class FalClient:
                          d.get("queue_position"))
 
     async def status(self, status_url: str) -> dict:
-        return (await self._call("GET", status_url))[1]
+        # fal answers 202 while the request is queued or running, 200 once completed (observed 2026-12-02)
+        return (await self._call("GET", status_url, ok=(200, 202)))[1]
 
     async def result(self, response_url: str) -> dict:
         return (await self._call("GET", response_url))[1]
@@ -92,8 +93,16 @@ class FalClient:
         _, d = await self._call("GET", f"{self.api_base}/v1/models/pricing?{q}")
         return {p["endpoint_id"]: p for p in d.get("prices", [])}
 
-    async def requests_by_endpoint(self, endpoint_id: str, start_iso: str, limit: int = 100) -> list[dict]:
-        q = urlencode({"endpoint_id": endpoint_id, "start": start_iso, "limit": limit, "expand": "payloads"})
+    async def requests_by_endpoint(self, endpoint_id: str, start_iso: str | None = None, limit: int = 100,
+                                   request_id: str | None = None, payloads: bool = True) -> list[dict]:
+        params: dict[str, Any] = {"endpoint_id": endpoint_id, "limit": limit}
+        if start_iso:
+            params["start"] = start_iso
+        if request_id:
+            params["request_id"] = request_id
+        if payloads:
+            params["expand"] = "payloads"
+        q = urlencode(params)
         _, d = await self._call("GET", f"{self.api_base}/v1/models/requests/by-endpoint?{q}")
         return d.get("items", [])
 

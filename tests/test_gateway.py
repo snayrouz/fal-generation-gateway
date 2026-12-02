@@ -35,6 +35,7 @@ def test_happy_path_persists_file_and_prices_from_platform_api(fake_fal, tmp_pat
     (att,) = gw.store.attempts("k1")
     assert att["state"] == "succeeded" and att["cost_usd"] == pytest.approx(0.003)
     assert "platform_api" in att["cost_basis"] and att["queue_s"] is not None and att["run_s"] > 0
+    assert att["fal_queue_s"] == pytest.approx(0.05, abs=0.01) and att["fal_run_s"] == pytest.approx(0.1, abs=0.01)
     assert fake.server.submissions == {S: 1}
 
 
@@ -159,3 +160,18 @@ def test_download_follows_cdn_redirects(fake_fal, tmp_path):
     client = FalClient(key="k", queue_base=fake.url, api_base=fake.url)
     data, ctype = run(client.download(f"{fake.url}/redirect/x.png"))
     assert data[:4] == b"\x89PNG" and ctype == "image/png"
+
+
+def test_persistent_http_error_while_following_is_a_labelled_failure(fake_fal, tmp_path, B):
+    fake = fake_fal({S: B(queue_s=0.0, run_s=5.0)})
+    gw = make(fake, tmp_path, max_transient_retries=0)
+    gw.submit("k", NormalizedRequest("x"), [S, D])
+
+    async def go():
+        task = asyncio.create_task(gw.run("k"))
+        await asyncio.sleep(0.15)
+        fake.server.requests.clear()  # status URL now 404s
+        return await task
+    job = run(go())
+    assert job.state == "succeeded" and job.result["endpoint_id"] == D
+    assert gw.store.attempts("k")[0]["outcome_reason"].startswith("http_404")
