@@ -11,8 +11,11 @@ FIX = Path(__file__).parent / "fixtures"
 
 
 # ------------------------------------------------------------------ adapters
-@pytest.mark.parametrize("endpoint", sorted(adapters.REGISTRY))
-def test_every_adapter_maps_request_and_output(endpoint):
+IMAGE_MODELS = sorted(e for e, a in adapters.REGISTRY.items() if a.kind == "image")
+
+
+@pytest.mark.parametrize("endpoint", IMAGE_MODELS)
+def test_every_image_adapter_maps_request_and_output(endpoint):
     a = adapters.get(endpoint)
     body, dropped = a.to_input(NormalizedRequest("p", size="landscape", seed=7, duration_s=3))
     assert body["prompt"] == "p" and body["seed"] == 7 and body["image_size"] == "landscape_16_9"
@@ -75,3 +78,15 @@ def test_state_survives_reopen(tmp_path):
     s.close()
     s2 = JobStore(p)
     assert s2.get("k").state == "submitting" and s2.current_attempt("k")["fal_request_id"] == "r1"
+
+
+def test_video_adapter_with_recorded_response():
+    a = adapters.get("fal-ai/ltx-video")
+    body, dropped = a.to_input(NormalizedRequest("waves", kind="video", seed=5, duration_s=5))
+    assert body == {"prompt": "waves", "seed": 5} and dropped == ["size", "duration_s"]
+    res = a.from_output(json.loads((FIX / "ltx_video_recorded.json").read_text()))
+    assert res.files[0].url.startswith("https://example.invalid/") and res.files[0].content_type.startswith("video/")
+    assert a.billable_units("videos", NormalizedRequest("w", kind="video"), res) == 1
+    assert a.billable_units("seconds", NormalizedRequest("w", kind="video"), res) is None  # no duration to count
+    with pytest.raises(AdapterError):
+        a.to_input(NormalizedRequest("p"))  # image request

@@ -30,14 +30,15 @@ DB = "results/gateway.sqlite"
 LEDGER = Path("results/spend_ledger.jsonl")
 
 
-def stable_id(prompt: str, size: str, seed: int | None, chain: list[str]) -> str:
+def stable_id(prompt: str, size: str, seed: int | None, chain: list[str], kind: str = "image") -> str:
     """Content-derived ID: rerunning the same batch reuses the same jobs."""
-    raw = json.dumps([prompt, size, seed, chain], sort_keys=True)
+    raw = json.dumps([prompt, size, seed, chain] + ([kind] if kind != "image" else []), sort_keys=True)
     return "req-" + hashlib.sha256(raw.encode()).hexdigest()[:20]
 
 
 def _gateway(a) -> Gateway:
-    cfg = GatewayConfig(latency_budget_s=a.latency_budget, files_dir=str(Path(a.db).parent / "files"))
+    cfg = GatewayConfig(latency_budget_s=a.latency_budget, files_dir=str(Path(a.db).parent / "files"),
+                        cancel_running_on_budget=getattr(a, "cancel_running", False))
     return Gateway(JobStore(a.db), FalClient(), cfg, log=lambda m: print(" ", m, flush=True))
 
 
@@ -83,6 +84,10 @@ async def _run_jobs(a, reqs: list[tuple[str, NormalizedRequest]]) -> int:
         ids = {c for c, _ in reqs}
         ctx["actual_usd"] = sum(x["cost_usd"] or 0 for x in gw.store.attempts() if x["client_request_id"] in ids)
     await gw.backfill_timing()
+    settled = await gw.settle_canceled()
+    if settled:
+        extra = sum(x["cost_usd"] or 0 for x in settled)
+        print(f"{len(settled)} cancelled request(s) completed anyway; ledger charged ${extra:.4f}")
     for j in jobs:
         files = gw.store.files(j.client_request_id)
         print(f"{j.client_request_id}: {j.state}" + (f" ({j.error_kind})" if j.error_kind else "")
@@ -92,15 +97,15 @@ async def _run_jobs(a, reqs: list[tuple[str, NormalizedRequest]]) -> int:
 
 
 def cmd_generate(a) -> int:
-    req = NormalizedRequest(a.prompt, size=a.size, seed=a.seed)
-    crid = a.id or stable_id(a.prompt, a.size, a.seed, a.chain.split(","))
+    req = NormalizedRequest(a.prompt, kind=a.kind, size=a.size, seed=a.seed)
+    crid = a.id or stable_id(a.prompt, a.size, a.seed, a.chain.split(","), a.kind)
     return asyncio.run(_run_jobs(a, [(crid, req)]))
 
 
 def cmd_batch(a) -> int:
     chain = a.chain.split(",")
     lines = [l.strip() for l in Path(a.prompts).read_text().splitlines() if l.strip()]
-    reqs = [(stable_id(p, a.size, a.seed, chain), NormalizedRequest(p, size=a.size, seed=a.seed)) for p in lines]
+    reqs = [(stable_id(p, a.size, a.seed, chain, a.kind), NormalizedRequest(p, kind=a.kind, size=a.size, seed=a.seed)) for p in lines]
     return asyncio.run(_run_jobs(a, reqs))
 
 
@@ -116,6 +121,14 @@ def cmd_status(a) -> int:
     jobs = [store.get(a.id)] if a.id else store.list()
     print(markdown_table([{"id": j.client_request_id, "state": j.state, "model": j.endpoint_id,
                            "error": j.error_kind} for j in jobs if j]))
+    return 0
+
+
+def cmd_settle(a) -> int:
+    gw = _gateway(a)
+    changed = asyncio.run(gw.settle_canceled())
+    asyncio.run(gw.backfill_timing())
+    print(f"settled {len(changed)} cancelled attempt(s), ${sum(x['cost_usd'] or 0 for x in changed):.4f} added")
     return 0
 
 
@@ -136,9 +149,12 @@ def main(argv: list[str] | None = None) -> int:
     def gen(p):
         p.add_argument("--chain", default=default_chain)
         p.add_argument("--size", default="square", choices=["square", "landscape", "portrait"])
+        p.add_argument("--kind", default="image", choices=["image", "video"])
         p.add_argument("--seed", type=int, default=None)
         p.add_argument("--concurrency", type=int, default=4)
         p.add_argument("--latency-budget", type=float, default=120.0)
+        p.add_argument("--cancel-running", action="store_true",
+                       help="also cancel and fall back when a running request exceeds the budget (may pay twice)")
         p.add_argument("--approve-spend", action="store_true")
 
     p = sub.add_parser("estimate"); p.add_argument("--chain", default=default_chain); p.add_argument("--n", type=int, default=1)
@@ -150,6 +166,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--latency-budget", type=float, default=120.0); p.set_defaults(fn=cmd_resume)
     p = sub.add_parser("status"); p.add_argument("--id"); p.set_defaults(fn=cmd_status)
     p = sub.add_parser("ledger"); p.set_defaults(fn=cmd_ledger)
+    p = sub.add_parser("settle", help="charge cancelled requests that completed anyway")
+    p.add_argument("--latency-budget", type=float, default=120.0); p.set_defaults(fn=cmd_settle)
     a = ap.parse_args(argv)
     return a.fn(a)
 

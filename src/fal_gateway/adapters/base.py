@@ -82,7 +82,7 @@ class Adapter:
         """Units to multiply by fal's unit price, for the unit fal reports.
         Returns None when the unit is not one this adapter can count."""
         unit = unit.lower()
-        if unit in ("image", "images"):
+        if unit in ("image", "images", "video", "videos"):
             return float(len(result.files))
         if unit in ("megapixel", "megapixels"):
             mps = [megapixels(f.width, f.height) for f in result.files]

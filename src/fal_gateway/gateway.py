@@ -51,6 +51,10 @@ class GatewayConfig:
     poll_max_s: float = 4.0
     poll_jitter: float = 0.2
     latency_budget_s: float = 120.0      # per attempt, submit to completion; exceeded -> fallback
+    # fal only removes a request cleanly while it is IN_QUEUE; a running request
+    # usually completes (and bills) after CANCELLATION_REQUESTED. By default the
+    # budget therefore only triggers fallback while queued; once running, wait.
+    cancel_running_on_budget: bool = False
     job_deadline_s: float = 600.0        # whole job across fallbacks
     max_transient_retries: int = 3       # per HTTP call
     reconcile_checks: int = 3
@@ -205,7 +209,13 @@ class Gateway:
             if status == "COMPLETED":
                 await self._complete(job, att, st, hook)
                 return
-            if now > attempt_deadline:
+            running = status == "IN_PROGRESS" or att["started_at"] is not None
+            if now > attempt_deadline and running and not self.cfg.cancel_running_on_budget and now <= deadline:
+                if att.get("over_budget_noted") is None:
+                    att["over_budget_noted"] = True
+                    self.store.event(job.client_request_id, "over_budget_running",
+                                     {"endpoint": att["endpoint_id"], "budget_s": self.cfg.latency_budget_s})
+            elif now > attempt_deadline:
                 outcome = await self._cancel(att)
                 self.store.update_attempt(att["id"], state="canceled", completed_at=now,
                                           outcome_reason=f"latency_budget_exceeded; cancel={outcome}")
@@ -292,6 +302,37 @@ class Gateway:
             for a in missing:
                 await self._fal_timing(a)
         return sum(1 for a in self.store.attempts() if a["state"] == "succeeded" and a["fal_run_s"] is None)
+
+    async def settle_canceled(self) -> list[dict]:
+        """A cancel acknowledged as CANCELLATION_REQUESTED may still complete and
+        bill. Look up how each such attempt really ended and charge it in the
+        ledger if it produced output. Returns the attempts it changed."""
+        changed = []
+        for a in self.store.attempts():
+            if a["state"] != "canceled" or "CANCELLATION_REQUESTED" not in (a["outcome_reason"] or "") \
+                    or (a["cost_basis"] or "").startswith("settled"):
+                continue
+            try:
+                st = await self.client.status(a["status_url"])
+            except FalHTTPError:
+                continue
+            if st.get("status") != "COMPLETED":
+                continue  # still running; settle later
+            if st.get("error"):
+                self.store.update_attempt(a["id"], cost_usd=0.0, cost_basis=f"settled: ended with {st.get('error_type')}")
+                continue
+            try:
+                result = adapters.get(a["endpoint_id"]).from_output(await self.client.result(a["response_url"]))
+            except (FalHTTPError, AdapterError):
+                continue
+            job = self.store.get(a["client_request_id"])
+            cost, basis = await self._cost(adapters.get(a["endpoint_id"]), NormalizedRequest.from_dict(job.request), result)
+            self.store.update_attempt(a["id"], cost_usd=cost,
+                                      cost_basis=f"settled: completed after cancel request, assumed billed; {basis}",
+                                      outcome_reason=a["outcome_reason"] + "; completed anyway")
+            await self._fal_timing(a)
+            changed.append({**a, "cost_usd": cost})
+        return changed
 
     # ------------------------------------------------------------------ cost
     async def _price(self, endpoint_id: str) -> dict:

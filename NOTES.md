@@ -80,3 +80,24 @@ request identifiers.
   0.81–1.17 s; dev queue about 0.04 s, run 3.7–3.8 s. History lags completion
   by a few seconds, so timing is backfilled after each batch.
 - Spend: $0.168 by the ledger (6 images).
+
+## M3 results (2026-12-02)
+
+- **Cancelling a running request does not stop it.** Three `fal-ai/flux/dev`
+  requests were cancelled at a 2 s budget while `IN_PROGRESS`; fal answered
+  `CANCELLATION_REQUESTED`, and request history shows all three completed
+  (HTTP 200, about 3.6 s, images produced). They are assumed billed. Two
+  changes followed: `settle` looks up how each cancelled attempt ended and
+  charges the ledger if it completed ($0.15 here); and by default the latency
+  budget now triggers fallback only while a request is still `IN_QUEUE`,
+  where a cancel is clean (`OK`). `--cancel-running` restores the old
+  behaviour, knowing it may pay twice.
+- **Crash recovery on real requests.** A 6-job batch was SIGKILLed 1.6 s in,
+  with all six `running` on fal. `resume` finished all six. fal's request
+  history shows exactly 6 requests for the 6 prompts, each owned by one
+  attempt.
+- **Video.** `fal-ai/ltx-video` ($0.02 per video, unit `videos`): 42.8 s in
+  queue, 14.0 s running; output a 5.04 s, 768x512, 24 fps H.264 MP4
+  (831 KB). Queue time dominated, likely a cold start; one sample.
+- Ledger total after M3: $0.392 over 20 attempts (13 images delivered, 3
+  images paid for but discarded after cancel, 1 video).

@@ -62,16 +62,40 @@ def test_model_failure_falls_back_and_records_why(fake_fal, tmp_path, B):
     assert len(fb) == 1 and "fal_error:internal_error" in fb[0]["detail_json"]
 
 
-def test_latency_budget_cancels_and_falls_back(fake_fal, tmp_path, B):
-    fake = fake_fal({S: B(queue_s=0.0, run_s=5.0)})
+def test_budget_while_queued_cancels_cleanly_and_falls_back(fake_fal, tmp_path, B):
+    fake = fake_fal({S: B(queue_s=5.0, run_s=0.1)})
     gw = make(fake, tmp_path, latency_budget_s=0.3)
     gw.submit("k", NormalizedRequest("x"), [S, D])
     job = run(gw.run("k"))
     assert job.state == "succeeded" and job.result["endpoint_id"] == D
     a1 = gw.store.attempts("k")[0]
-    assert a1["state"] == "canceled" and "latency_budget_exceeded" in a1["outcome_reason"]
+    assert a1["state"] == "canceled" and "cancel=OK" in a1["outcome_reason"]
+
+
+def test_budget_while_running_waits_by_default(fake_fal, tmp_path, B):
+    fake = fake_fal({S: B(queue_s=0.0, run_s=0.6)})
+    gw = make(fake, tmp_path, latency_budget_s=0.2)
+    gw.submit("k", NormalizedRequest("x"), [S, D])
+    job = run(gw.run("k"))
+    assert job.state == "succeeded" and job.result["endpoint_id"] == S  # no second paid request
+    assert fake.server.submissions == {S: 1}
+    assert any(e["kind"] == "over_budget_running" for e in gw.store.events("k"))
+
+
+def test_cancel_running_then_settle_charges_the_request_that_completed_anyway(fake_fal, tmp_path, B):
+    fake = fake_fal({S: B(queue_s=0.0, run_s=0.5, unit_price=0.05, unit="images"), D: B(unit_price=0.003, unit="images")})
+    gw = make(fake, tmp_path, latency_budget_s=0.2, cancel_running_on_budget=True)
+    gw.submit("k", NormalizedRequest("x"), [S, D])
+    job = run(gw.run("k"))
+    assert job.state == "succeeded" and job.result["endpoint_id"] == D
+    a1 = gw.store.attempts("k")[0]
     assert "CANCELLATION_REQUESTED" in a1["outcome_reason"] and a1["cost_usd"] is None
-    assert next(iter(fake.server.requests.values())).cancel_requested
+    import time as _t
+    _t.sleep(0.6)  # let the "cancelled" request finish, as real fal does
+    changed = run(gw.settle_canceled())
+    a1 = gw.store.attempts("k")[0]
+    assert len(changed) == 1 and a1["cost_usd"] == pytest.approx(0.05) and "completed anyway" in a1["outcome_reason"]
+    assert run(gw.settle_canceled()) == []  # settling twice never double-charges
 
 
 def test_chain_exhausted_fails_with_last_reason(fake_fal, tmp_path, B):

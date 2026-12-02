@@ -48,6 +48,7 @@ class EndpointBehavior:
     unit_price: float = 0.003
     unit: str = "image"
     error_type: str = "internal_error"
+    cancel_stops_running: bool = False  # real fal: a running request usually completes after a cancel
 
 
 @dataclass
@@ -169,7 +170,8 @@ class FakeFal(BaseServer):
                 await send_json(writer, 200, {"status": "OK"})
             elif st == "IN_PROGRESS":
                 r.cancel_requested = True
-                r.canceled_at = now
+                if self.behavior(r.endpoint_id).cancel_stops_running:
+                    r.canceled_at = now
                 await send_json(writer, 202, {"status": "CANCELLATION_REQUESTED"})
             else:
                 await send_json(writer, 400, {"status": "ALREADY_COMPLETED"})

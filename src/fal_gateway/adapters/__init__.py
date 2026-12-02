@@ -1,8 +1,9 @@
 """Adapter registry. Add a model by adding a module and one line here."""
 from .base import Adapter, AdapterError, MediaFile, NormalizedRequest, NormalizedResult
 from .flux import FluxDev, FluxSchnell
+from .ltx_video import LtxVideo
 
-REGISTRY: dict[str, Adapter] = {a.endpoint_id: a for a in (FluxSchnell(), FluxDev())}
+REGISTRY: dict[str, Adapter] = {a.endpoint_id: a for a in (FluxSchnell(), FluxDev(), LtxVideo())}
 
 
 def get(endpoint_id: str) -> Adapter:
