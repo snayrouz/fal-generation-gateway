@@ -101,3 +101,17 @@ request identifiers.
   (831 KB). Queue time dominated, likely a cold start; one sample.
 - Ledger total after M3: $0.392 over 20 attempts (13 images delivered, 3
   images paid for but discarded after cancel, 1 video).
+
+## M4 (2026-12-02)
+
+- Compare mode, one prompt across three models: schnell 1.08 s run,
+  $0.006; dev 3.53 s, $0.05; LTX-Video 83.5 s queue + 18.3 s run, $0.02.
+  The page is rebuilt from the job store with `gw compare-page`.
+- README media are web copies: 512 px JPEGs and a 320 px, 8 fps GIF that
+  links to the MP4 (GitHub does not play repository MP4s inline).
+- fal terms (updated 2026-09-08): no benchmarking clause. Section 7(a)
+  counts non-public information about the service's performance as
+  confidential; the README frames results as measurements of these runs.
+  Review before making the repository public.
+- Serverless `fal.App` deploy skipped (needs approval from fal).
+- Final ledger: $0.468 over 23 attempts, 19 jobs succeeded.

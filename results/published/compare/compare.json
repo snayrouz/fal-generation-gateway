@@ -1,0 +1,46 @@
+{
+  "prompt": "a small sailboat on a calm lake at golden hour, mountains behind",
+  "seed": 9,
+  "rows": [
+    {
+      "model": "fal-ai/flux/schnell",
+      "kind": "image",
+      "state": "succeeded",
+      "error": null,
+      "queue_s": 0.02499985694885254,
+      "run_s": 1.0799999237060547,
+      "cost_usd": 0.006,
+      "cost_basis": "2 megapixels x $0.003 (platform_api)",
+      "media": {
+        "image": "fal-ai_flux_schnell.jpg"
+      }
+    },
+    {
+      "model": "fal-ai/flux/dev",
+      "kind": "image",
+      "state": "succeeded",
+      "error": null,
+      "queue_s": 0.020999908447265625,
+      "run_s": 3.5329999923706055,
+      "cost_usd": 0.05,
+      "cost_basis": "2 megapixels x $0.025 (platform_api)",
+      "media": {
+        "image": "fal-ai_flux_dev.jpg"
+      }
+    },
+    {
+      "model": "fal-ai/ltx-video",
+      "kind": "video",
+      "state": "succeeded",
+      "error": null,
+      "queue_s": 83.48800015449524,
+      "run_s": 18.304999828338623,
+      "cost_usd": 0.02,
+      "cost_basis": "1 videos x $0.02 (platform_api)",
+      "media": {
+        "image": "fal-ai_ltx-video.gif",
+        "video": "fal-ai_ltx-video.mp4"
+      }
+    }
+  ]
+}

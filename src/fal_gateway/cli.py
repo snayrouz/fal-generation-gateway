@@ -116,6 +116,37 @@ def cmd_resume(a) -> int:
     return 0
 
 
+async def _compare(a) -> int:
+    from .compare import render, requests_for
+    models = a.models.split(",")
+    gw = _gateway(a)
+    worst, _ = await _estimate(models, 1)
+    guard = BudgetGuard(ledger_path=LEDGER, approved=a.approve_spend or None)
+    reqs = requests_for(a.prompt, a.seed, models)
+    for crid, req, chain in reqs:
+        gw.submit(crid, req, chain)
+    print(f"compare: {len(models)} models, estimated ${worst:.4f}")
+    with guard.guard(worst, f"compare:{len(models)}") as ctx:
+        jobs = await asyncio.gather(*(gw.run(crid) for crid, _, _ in reqs))
+        ids = {c for c, _, _ in reqs}
+        ctx["actual_usd"] = sum(x["cost_usd"] or 0 for x in gw.store.attempts() if x["client_request_id"] in ids)
+    await gw.backfill_timing()
+    page, md = render(gw.store, a.prompt, a.seed, models, Path(a.out))
+    print(f"{sum(j.state == 'succeeded' for j in jobs)}/{len(jobs)} succeeded; ${ctx['actual_usd']:.4f}; page -> {page}")
+    return 0
+
+
+def cmd_compare(a) -> int:
+    return asyncio.run(_compare(a))
+
+
+def cmd_compare_page(a) -> int:
+    from .compare import render
+    page, _ = render(JobStore(a.db), a.prompt, a.seed, a.models.split(","), Path(a.out))
+    print(f"page -> {page} (rebuilt from the job store, no API calls)")
+    return 0
+
+
 def cmd_status(a) -> int:
     store = JobStore(a.db)
     jobs = [store.get(a.id)] if a.id else store.list()
@@ -164,6 +195,15 @@ def main(argv: list[str] | None = None) -> int:
     p = sub.add_parser("batch"); gen(p); p.add_argument("--prompts", required=True); p.set_defaults(fn=cmd_batch)
     p = sub.add_parser("resume"); p.add_argument("--concurrency", type=int, default=4)
     p.add_argument("--latency-budget", type=float, default=120.0); p.set_defaults(fn=cmd_resume)
+    p = sub.add_parser("compare", help="one prompt across several models, then a comparison page")
+    p.add_argument("--prompt", required=True); p.add_argument("--models", required=True)
+    p.add_argument("--seed", type=int, default=None); p.add_argument("--out", default="results/published/compare")
+    p.add_argument("--latency-budget", type=float, default=600.0); p.add_argument("--approve-spend", action="store_true")
+    p.set_defaults(fn=cmd_compare)
+    p = sub.add_parser("compare-page", help="rebuild the comparison page from stored jobs")
+    p.add_argument("--prompt", required=True); p.add_argument("--models", required=True)
+    p.add_argument("--seed", type=int, default=None); p.add_argument("--out", default="results/published/compare")
+    p.set_defaults(fn=cmd_compare_page)
     p = sub.add_parser("status"); p.add_argument("--id"); p.set_defaults(fn=cmd_status)
     p = sub.add_parser("ledger"); p.set_defaults(fn=cmd_ledger)
     p = sub.add_parser("settle", help="charge cancelled requests that completed anyway")
