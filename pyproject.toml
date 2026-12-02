@@ -1,0 +1,21 @@
+[project]
+name = "fal-generation-gateway"
+version = "0.1.0"
+description = "Durable, idempotent gateway for fal's generative media queue: fallbacks, crash recovery, cost ledger"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.11"
+dependencies = []  # standard library only
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "matplotlib>=3.7"]
+
+[project.scripts]
+gw = "fal_gateway.cli:main"
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]

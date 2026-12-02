@@ -1,0 +1,72 @@
+"""Model adapters: normalized request in, model input out; model output in,
+normalized result out. One small module per model.
+
+The normalized request is deliberately small. Fields a model does not support
+are dropped and listed in ``dropped`` so callers can see what was ignored.
+"""
+from __future__ import annotations
+
+from dataclasses import asdict, dataclass, field
+from typing import Any
+
+ASPECTS = {  # (width, height) for the normalized "size" values
+    "square": (1024, 1024),
+    "landscape": (1344, 768),
+    "portrait": (768, 1344),
+}
+
+
+@dataclass
+class NormalizedRequest:
+    prompt: str
+    kind: str = "image"          # image | video
+    size: str = "square"         # square | landscape | portrait
+    seed: int | None = None
+    duration_s: float | None = None  # video only
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "NormalizedRequest":
+        return cls(**{k: d[k] for k in cls.__dataclass_fields__ if k in d})
+
+
+@dataclass
+class MediaFile:
+    url: str
+    content_type: str | None = None
+    width: int | None = None
+    height: int | None = None
+    duration_s: float | None = None
+
+
+@dataclass
+class NormalizedResult:
+    endpoint_id: str
+    files: list[MediaFile]
+    seed: int | None = None
+    extra: dict[str, Any] = field(default_factory=dict)
+
+    def to_dict(self) -> dict[str, Any]:
+        return asdict(self)
+
+
+class AdapterError(ValueError):
+    """The model returned something the adapter cannot interpret."""
+
+
+class Adapter:
+    endpoint_id: str = ""
+    kind: str = "image"
+    billing_unit: str = "image"   # what fal's pricing API is expected to report; checked at run time
+
+    def to_input(self, req: NormalizedRequest) -> tuple[dict[str, Any], list[str]]:
+        raise NotImplementedError
+
+    def from_output(self, output: dict[str, Any]) -> NormalizedResult:
+        raise NotImplementedError
+
+    def billable_units(self, req: NormalizedRequest, result: NormalizedResult) -> float:
+        """Units to multiply by fal's unit price. Images: one per file."""
+        return float(len(result.files))

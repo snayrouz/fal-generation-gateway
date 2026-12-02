@@ -1,0 +1,10 @@
+{
+  "_note": "Synthetic fixture built from the documented output schema (https://fal.ai/models/fal-ai/flux/schnell/api). Replace with a recorded, sanitized response after the first real run.",
+  "images": [
+    {"url": "https://example.invalid/files/out-0.png", "width": 1024, "height": 1024, "content_type": "image/png"}
+  ],
+  "seed": 1234,
+  "timings": {"inference": 0.41},
+  "has_nsfw_concepts": [false],
+  "prompt": "a lighthouse at dawn, watercolor"
+}

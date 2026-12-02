@@ -1,0 +1,58 @@
+# Engineering notes
+
+Open questions, assumptions and differences between the platform docs and the
+original plan. Unconfirmed facts are marked **TODO** and kept as config.
+
+## Platform documentation review (read 2026-12-02)
+
+Sources: [queue API](https://fal.ai/docs/model-endpoints/queue),
+[platform APIs](https://fal.ai/docs/api-reference/platform-apis),
+[model pricing](https://fal.ai/docs/platform-apis/v1/models/pricing),
+[requests by endpoint](https://fal.ai/docs/platform-apis/v1/models/requests/by-endpoint),
+[media expiration](https://fal.ai/docs/documentation/model-apis/media-expiration),
+[FLUX schnell API](https://fal.ai/models/fal-ai/flux/schnell/api).
+
+### Confirmed
+
+| Topic | What the docs say | Where it lives in code |
+|---|---|---|
+| Submit | `POST https://queue.fal.run/{endpoint_id}`, model input as JSON body, `Authorization: Key $FAL_KEY`; returns `request_id`, `status_url`, `response_url`, `cancel_url`, `queue_position` | `client.submit` |
+| Status | `GET .../requests/{id}/status`: `IN_QUEUE` (with `queue_position`), `IN_PROGRESS`, `COMPLETED` (with `metrics.inference_time`, and `error` / `error_type` on failure) | `gateway._follow` |
+| URLs | Status/result/cancel URLs use only `owner/app`, not the endpoint path; the endpoint-path form returns 405. Use the URLs from the submit response | stored per attempt; the fake enforces the 405 |
+| Cancel | `PUT .../cancel`: 200 `OK` (removed from queue), 202 `CANCELLATION_REQUESTED` (running; may still complete), 400 `ALREADY_COMPLETED`, 404 `NOT_FOUND` | `client.cancel`; outcome recorded on the attempt |
+| Webhooks | `?fal_webhook=<url>` on submit; POST with `request_id`, `gateway_request_id`, `status` (`OK`/`ERROR`), `payload`; may be retried, so dedupe on `request_id` | `webhook_inbox` keyed by request ID |
+| Pricing | `GET https://api.fal.ai/v1/models/pricing?endpoint_id=...` → `unit_price`, `unit`, `currency` | `gateway._price`; cost only when `unit` matches the adapter's unit |
+| Request listing | `GET https://api.fal.ai/v1/models/requests/by-endpoint?endpoint_id=&start=&expand=payloads` → `request_id`, `sent_at`, `started_at`, `ended_at`, `duration`, `json_input` | crash reconciliation |
+| Output retention | Generated media is on the fal CDN, public by URL, kept at least 7 days by default; per-request control with `X-Fal-Object-Lifecycle-Preference` | outputs downloaded and hashed before a job is marked succeeded |
+
+### Mismatches with the original plan
+
+- **No idempotency key on submit.** The queue API has no client-supplied
+  idempotency header. Duplicate-free retries are therefore the gateway's job:
+  the `submitting` state is committed before the HTTP call, and after a crash
+  a `submitting` job is reconciled against the request-listing API (matching
+  the exact model input) before anything is resubmitted.
+- **Reconciliation depends on the listing being current.** If a just-sent
+  request is not yet visible in the listing, the gateway would wrongly
+  requeue it. Mitigation: `reconcile_checks` (3) spaced `reconcile_wait_s`
+  apart. **TODO** measure listing lag in M2/M3.
+- **Request listing has no cost per request.** Cost comes from unit price ×
+  units counted by the adapter. **TODO** confirm whether failed or cancelled
+  runs are billed; the ledger records them with no cost and says so.
+- The pricing API's `unit` can be a compute unit for some models; the
+  gateway records "unknown" rather than guess if the unit does not match.
+
+## Hosts a cloud runner needs
+
+`queue.fal.run`, `api.fal.ai` (pricing and request listing), and the CDN
+hosts that serve outputs (`*.fal.media`). As of 2026-12-02 the workspace
+proxy allowed `queue.fal.run` but not `api.fal.ai` or `*.fal.media`.
+
+## Test double
+
+`fakes/fal_queue.py` implements the documented queue, cancel, pricing and
+request-listing shapes with per-endpoint queue time, run time, failure and
+slow rates, and counts accepted submissions (what a provider would bill).
+`tests/fixtures/flux_schnell_output.json` is synthetic, built from the
+documented schema; it is replaced by a recorded, sanitized response after
+the first real run.

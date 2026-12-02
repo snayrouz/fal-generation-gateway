@@ -221,3 +221,13 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# --- project additions ---
+.env
+.env.*
+!.env.example
+results/*
+!results/published/
+*.sqlite
+*.sqlite-journal
+*.sqlite-wal
